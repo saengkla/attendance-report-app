@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>เข้าสู่ระบบ | ระบบรายงานผลลงเวลา</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<style>body{font-family:'Sarabun',sans-serif}</style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-blue-50 to-emerald-50 flex items-center justify-center p-4">
+
+<!-- กล่องสีขาวหลัก -->
+<div class="w-full max-w-md bg-white rounded-2xl shadow-xl p-8" x-data="loginApp()" x-cloak>
+  
+  <!-- Header -->
+  <div class="text-center mb-6">
+    <div class="mx-auto w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center text-2xl mb-3">🕒</div>
+    <h1 class="text-2xl font-bold text-slate-800">ระบบรายงานผลลงเวลา</h1>
+    <p class="text-slate-500 text-sm mt-1">เข้าสู่ระบบด้วยบัญชี HOSxP</p>
+  </div>
+
+  <!-- STEP 1: login -->
+  <template x-if="step==='login'">
+    <form @submit.prevent="doLogin" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Username</label>
+        <input x-model="username" type="text" autocomplete="username" required 
+               placeholder="HOSxP User"
+               class="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"/>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Password</label>
+        <input x-model="password" type="password" autocomplete="current-password" required 
+               placeholder="HOSxP Password"
+               class="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"/>
+      </div>
+      <button :disabled="loading" type="submit"
+              class="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-semibold py-2.5 rounded-lg transition">
+        <span x-show="!loading">เข้าสู่ระบบ</span>
+        <span x-show="loading">กำลังตรวจสอบ...</span>
+      </button>
+    </form>
+  </template>
+
+  <!-- STEP 2a: setup 2FA -->
+  <template x-if="step==='setup_2fa'">
+    <div class="space-y-4">
+      <div class="bg-amber-50 border border-amber-200 text-amber-800 text-sm p-3 rounded-lg">
+        ครั้งแรก: กรุณาสแกน QR Code ด้วย Google Authenticator แล้วกรอกรหัส 6 หลักเพื่อยืนยัน
+      </div>
+      <div class="flex justify-center">
+        <img :src="qrDataUrl" alt="QR Code" class="w-56 h-56 rounded-lg border"/>
+      </div>
+      <div class="text-center text-xs text-slate-500">
+        Secret (Manual Entry): <span class="font-mono bg-slate-100 px-2 py-1 rounded" x-text="secret"></span>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">รหัส 6 หลักจาก App</label>
+        <input x-model="token" maxlength="6" inputmode="numeric"
+               class="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-center text-xl tracking-widest"/>
+      </div>
+      <button @click="confirmSetup" :disabled="loading" type="button"
+              class="w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-300 text-white font-semibold py-2.5 rounded-lg">
+        ยืนยันการตั้งค่า 2FA
+      </button>
+    </div>
+  </template>
+
+  <!-- STEP 2b: verify 2FA -->
+  <template x-if="step==='verify_2fa'">
+    <div class="space-y-4">
+      <p class="text-sm text-slate-600">กรอกรหัส 6 หลักจาก Google Authenticator</p>
+      <input x-model="token" maxlength="6" inputmode="numeric"
+             class="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-center text-2xl tracking-widest"/>
+      <button @click="verify2FA" :disabled="loading" type="button"
+              class="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-semibold py-2.5 rounded-lg">
+        ยืนยันรหัส
+      </button>
+      <button @click="step='recovery'" type="button" class="w-full text-sm text-blue-600 hover:underline">
+        ใช้ Recovery Code แทน
+      </button>
+    </div>
+  </template>
+
+  <!-- STEP 2c: recovery -->
+  <template x-if="step==='recovery'">
+    <div class="space-y-4">
+      <p class="text-sm text-slate-600">กรอก Recovery Code ของคุณ</p>
+      <input x-model="recoveryCode" type="text"
+             class="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-center font-mono"/>
+      <button @click="useRecovery" :disabled="loading" type="button"
+              class="w-full bg-slate-700 hover:bg-slate-800 disabled:bg-slate-300 text-white font-semibold py-2.5 rounded-lg">
+        เข้าสู่ระบบ
+      </button>
+    </div>
+  </template>
+
+  <!-- STEP 3: show recovery codes -->
+  <template x-if="step==='show_recovery'">
+    <div class="space-y-4">
+      <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm p-3 rounded-lg">
+        บันทึก Recovery Code เหล่านี้ไว้ในที่ปลอดภัย ระบบจะไม่แสดงอีก!
+      </div>
+      <div class="bg-slate-50 rounded-lg p-4 font-mono text-sm grid grid-cols-2 gap-2">
+        <template x-for="c in recoveryCodes" :key="c"><span x-text="c"></span></template>
+      </div>
+      <button @click="downloadCodes" class="w-full bg-slate-600 hover:bg-slate-700 text-white font-semibold py-2 rounded-lg">
+        ดาวน์โหลด Recovery Codes
+      </button>
+      <button @click="goApp" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg">
+        เข้าสู่ระบบ
+      </button>
+    </div>
+  </template>
+
+  <!-- 👇 Footer (Copyright) อยู่ล่างสุดของกล่องขาว แสดงผลทุก Step 👇 -->
+  <div class="mt-8 pt-6 border-t border-slate-100 text-center">
+    <a href="mailto:varawut-sirin@moph.go.th" 
+       class="text-xs text-slate-400 hover:text-blue-600 hover:underline transition-colors duration-200"
+       title="ส่งอีเมลถึง varawut-sirin@moph.go.th">
+      Copyright © 2026 โรงพยาบาลสิรินธร Dev.By Varawut Saengkla
+    </a>
+  </div>
+
+</div> <!-- สิ้นสุดกล่องสีขาวหลัก -->
+
+<script>
+const API = (window.__API_BASE__ || '/api');
+function loginApp() {
+  return {
+    step: 'login', username: '', password: '', token: '', recoveryCode: '',
+    loading: false, tempToken: '', qrDataUrl: '', secret: '', recoveryCodes: [],
+    async doLogin() {
+      this.loading = true;
+      try {
+        const r = await fetch(`${API}/auth/login`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ username: this.username, password: this.password }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || 'เข้าสู่ระบบไม่สำเร็จ');
+        this.tempToken = d.tempToken;
+        if (d.next === 'setup_2fa') {
+          this.step = 'setup_2fa'; this.qrDataUrl = d.qrDataUrl; this.secret = d.secret;
+        } else {
+          this.step = 'verify_2fa';
+        }
+      } catch (e) { Swal.fire({icon:'error', title:'ผิดพลาด', text:e.message}); }
+      finally { this.loading = false; }
+    },
+    async verify2FA() {
+      this.loading = true;
+      try {
+        const r = await fetch(`${API}/auth/verify-2fa`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ tempToken: this.tempToken, token: this.token }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        localStorage.setItem('token', d.token);
+        localStorage.setItem('username', d.username);
+        localStorage.setItem('role', d.role);
+        location.href = '/dashboard.html';
+      } catch (e) { Swal.fire({icon:'error', title:'ผิดพลาด', text:e.message}); }
+      finally { this.loading = false; }
+    },
+    async confirmSetup() {
+      this.loading = true;
+      try {
+        const r = await fetch(`${API}/auth/confirm-2fa`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ tempToken: this.tempToken, token: this.token }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        localStorage.setItem('token', d.token);
+        localStorage.setItem('username', d.username);
+        localStorage.setItem('role', d.role);
+        this.recoveryCodes = d.recoveryCodes;
+        this.step = 'show_recovery';
+      } catch (e) { Swal.fire({icon:'error', title:'ผิดพลาด', text:e.message}); }
+      finally { this.loading = false; }
+    },
+    async useRecovery() {
+      this.loading = true;
+      try {
+        const r = await fetch(`${API}/auth/recovery-code`, {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ tempToken: this.tempToken, recoveryCode: this.recoveryCode }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        localStorage.setItem('token', d.token);
+        localStorage.setItem('username', d.username);
+        localStorage.setItem('role', d.role);
+        location.href = '/dashboard.html';
+      } catch (e) { Swal.fire({icon:'error', title:'ผิดพลาด', text:e.message}); }
+      finally { this.loading = false; }
+    },
+    downloadCodes() {
+      const blob = new Blob([this.recoveryCodes.join('\n')], {type:'text/plain'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `recovery-codes-${this.username}.txt`;
+      a.click();
+    },
+    goApp() { location.href = '/dashboard.html'; },
+  };
+}
+</script>
+</body>
+</html>

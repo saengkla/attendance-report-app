@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>รายงานผลลงเวลา</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<style>
+  body{font-family:'Sarabun',sans-serif}
+  @media print { .no-print { display:none !important; } .print-only { display:block !important; } }
+</style>
+</head>
+<body class="bg-slate-50 min-h-screen" x-data="reportsApp()" x-init="init()">
+
+<nav class="bg-white shadow-sm border-b no-print">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+    <div class="flex items-center gap-3">
+      <span class="text-blue-600 text-xl">🕒</span>
+      <span class="font-bold text-slate-800">ระบบรายงานผลลงเวลา</span>
+    </div>
+    <div class="flex items-center gap-4 text-sm">
+      <a href="/dashboard.html" class="text-slate-600 hover:text-blue-600">Dashboard</a>
+      <a href="/reports.html" class="text-blue-600 font-medium">รายงาน</a>
+      <button @click="logout" class="text-red-500 hover:underline">ออก</button>
+    </div>
+  </div>
+</nav>
+
+<main class="max-w-7xl mx-auto p-4 md:p-6 space-y-4">
+
+  <!-- Filter Panel -->
+  <div class="bg-white rounded-xl shadow-sm p-4 no-print">
+    <h1 class="text-xl font-bold text-slate-800 mb-4">รายงานผลลงเวลาเจ้าหน้าที่</h1>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">ประเภทรายงาน</label>
+        <select x-model="reportType" @change="onTypeChange"
+                class="w-full border border-slate-300 rounded-lg px-3 py-2">
+          <option value="daily">รายวัน</option>
+          <option value="range">ช่วงวันที่</option>
+          <option value="monthly">รายเดือน</option>
+          <option value="yearly">รายปี</option>
+        </select>
+      </div>
+
+      <template x-if="reportType==='daily'">
+        <div><label class="block text-sm text-slate-600 mb-1">วันที่</label>
+          <input type="date" x-model="date" class="w-full border rounded-lg px-3 py-2"/></div>
+      </template>
+
+      <template x-if="reportType==='range'">
+        <div class="md:col-span-2 grid grid-cols-2 gap-2">
+          <div><label class="block text-sm text-slate-600 mb-1">เริ่ม</label>
+            <input type="date" x-model="startDate" class="w-full border rounded-lg px-3 py-2"/></div>
+          <div><label class="block text-sm text-slate-600 mb-1">สิ้นสุด</label>
+            <input type="date" x-model="endDate" class="w-full border rounded-lg px-3 py-2"/></div>
+        </div>
+      </template>
+
+      <template x-if="reportType==='monthly'">
+        <div class="grid grid-cols-2 gap-2 md:col-span-2">
+          <div><label class="block text-sm text-slate-600 mb-1">เดือน</label>
+            <select x-model="month" class="w-full border rounded-lg px-3 py-2">
+              <template x-for="m in 12" :key="m">
+                <option :value="m" x-text="thMonth(m)"></option>
+              </template>
+            </select></div>
+          <div><label class="block text-sm text-slate-600 mb-1">ปี (ค.ศ.)</label>
+            <input type="number" x-model="year" class="w-full border rounded-lg px-3 py-2"/></div>
+        </div>
+      </template>
+
+      <template x-if="reportType==='yearly'">
+        <div><label class="block text-sm text-slate-600 mb-1">ปี (ค.ศ.)</label>
+          <input type="number" x-model="year" class="w-full border rounded-lg px-3 py-2"/></div>
+      </template>
+
+      <div>
+        <label class="block text-sm text-slate-600 mb-1">แผนก/หน่วยงาน</label>
+        <select x-model="department" class="w-full border rounded-lg px-3 py-2">
+          <option value="">ทั้งหมด</option>
+          <template x-for="d in departments" :key="d.dprtmcode">
+            <option :value="d.dprtmcode" x-text="d.dprtmname"></option>
+          </template>
+        </select>
+      </div>
+
+      <div class="md:col-span-2">
+        <label class="block text-sm text-slate-600 mb-1">ค้นหา (ชื่อ/นามสกุล/รหัส)</label>
+        <input type="text" x-model="keyword" placeholder="เช่น สมชาย หรือ 00123"
+               class="w-full border rounded-lg px-3 py-2"/>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-2 mt-4">
+      <button @click="search(1)" :disabled="loading"
+              class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white px-4 py-2 rounded-lg font-medium">
+        <span x-show="!loading">🔍 ค้นหา</span><span x-show="loading">กำลังค้นหา...</span>
+      </button>
+      <button @click="reset" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-4 py-2 rounded-lg">
+        ล้างตัวกรอง
+      </button>
+      <button @click="exportCsv" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg">
+        ⬇ CSV
+      </button>
+      <button @click="exportExcel" class="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-lg">
+        ⬇ Excel
+      </button>
+      <button @click="printReport" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg">
+        🖨 พิมพ์
+      </button>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="bg-white rounded-xl shadow-sm p-4 flex justify-between items-center no-print">
+    <div class="text-sm text-slate-600">
+      ช่วงข้อมูล: <span class="font-semibold" x-text="range.start + ' ถึง ' + range.end"></span>
+    </div>
+    <div class="text-sm text-slate-600">
+      พบ <span class="font-semibold text-blue-600" x-text="total"></span> รายการ
+    </div>
+  </div>
+
+  <!-- Print Header -->
+  <div class="hidden print-only text-center mb-4">
+    <h2 class="text-xl font-bold">รายงานผลลงเวลาเจ้าหน้าที่</h2>
+    <p class="text-sm">ช่วง: <span x-text="range.start + ' ถึง ' + range.end"></span></p>
+  </div>
+
+  <!-- Table -->
+  <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+    <div x-show="loading" class="p-8 text-center text-slate-500">กำลังโหลดข้อมูล...</div>
+    <div x-show="!loading && !data.length" class="p-12 text-center text-slate-400">
+      <div class="text-5xl mb-3">📋</div>
+      <div>ไม่พบข้อมูลในช่วงเวลาที่เลือก</div>
+    </div>
+    <div x-show="!loading && data.length" class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-100 text-slate-700">
+          <tr>
+            <th @click="sortBy('work_date')" class="px-3 py-2 text-left cursor-pointer">วันที่ ⇅</th>
+            <th @click="sortBy('pcode')" class="px-3 py-2 text-left cursor-pointer">รหัส ⇅</th>
+            <th @click="sortBy('full_name')" class="px-3 py-2 text-left cursor-pointer">ชื่อ-นามสกุล ⇅</th>
+            <th @click="sortBy('department_name')" class="px-3 py-2 text-left cursor-pointer">แผนก ⇅</th>
+            <th @click="sortBy('first_in_time')" class="px-3 py-2 text-center cursor-pointer">เข้าแรก ⇅</th>
+            <th @click="sortBy('last_out_time')" class="px-3 py-2 text-center cursor-pointer">ออกล่าสุด ⇅</th>
+            <th @click="sortBy('total_scan')" class="px-3 py-2 text-center cursor-pointer">ครั้ง ⇅</th>
+            <th class="px-3 py-2 text-center">สถานะเวลา</th> <!-- ✅ ตำแหน่งที่ถูกต้อง -->
+            <th class="px-3 py-2 text-left">รายละเอียด</th>
+            <th class="px-3 py-2 text-center">สถานะ</th>
+            <th class="px-3 py-2 text-center no-print">จัดการ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="(row, i) in data" :key="row.work_date + row.pcode">
+            <tr :class="i%2===0 ? 'bg-white' : 'bg-slate-50'" class="border-t border-slate-100 hover:bg-blue-50">
+              <td class="px-3 py-2" x-text="row.work_date"></td>
+              <td class="px-3 py-2 font-mono" x-text="row.pcode"></td>
+              <td class="px-3 py-2" x-text="row.full_name"></td>
+              <td class="px-3 py-2" x-text="row.department_name || '-'"></td>
+              <td class="px-3 py-2 text-center font-mono" x-text="row.first_in_time || '-'"></td>
+              <td class="px-3 py-2 text-center font-mono" x-text="row.last_out_time || '-'"></td>
+              <td class="px-3 py-2 text-center font-semibold" x-text="row.total_scan"></td>
+              <!-- ✅ ส่วนแสดงผล สถานะเวลา (ใช้ td ไม่ใช่ th) -->
+              <td class="px-3 py-2 text-center font-bold"
+                  :class="row.punctuality === 'ทันเวลา' ? 'text-green-600' : (row.punctuality === 'มาสาย' ? 'text-red-600' : 'text-slate-400')"
+                  x-text="row.punctuality || '-'"></td>
+              <td class="px-3 py-2 text-xs text-slate-500 max-w-xs truncate" x-text="row.scan_details"></td>
+              <td class="px-3 py-2 text-center">
+                <span class="px-2 py-1 rounded-full text-xs font-medium"
+                      :class="row.status==='มาทำงาน' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'"
+                      x-text="row.status"></span>
+              </td>
+              <td class="px-3 py-2 text-center no-print">
+                <a :href="'/employee.html?pcode=' + row.pcode + '&start=' + range.start + '&end=' + range.end"
+                   class="text-blue-600 hover:underline text-xs">ดูรายละเอียด</a>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    <div x-show="!loading && data.length" class="p-4 flex justify-between items-center border-t no-print">
+      <button @click="search(page-1)" :disabled="page<=1"
+              class="px-3 py-1 rounded border text-sm disabled:opacity-40">← ก่อนหน้า</button>
+      <span class="text-sm text-slate-600">หน้า <span x-text="page"></span> / <span x-text="totalPages"></span></span>
+      <button @click="search(page+1)" :disabled="page>=totalPages"
+              class="px-3 py-1 rounded border text-sm disabled:opacity-40">ถัดไป →</button>
+    </div>
+  </div>
+</main>
+<footer class="text-center py-6 mt-8 text-sm text-slate-400 no-print">
+  <a href="mailto:varawut-sirin@moph.go.th" 
+     class="hover:text-blue-600 hover:underline transition-colors duration-200 cursor-pointer"
+     title="ส่งอีเมลถึง varawut-sirin@moph.go.th">
+    Copyright © 2026 โรงพยาบาลสิรินธร Dev.By Varawut Saengkla
+  </a>
+</footer>
+<script src="/js/api.js"></script>
+<script>
+function reportsApp() {
+  const today = new Date().toISOString().slice(0, 10);
+  const firstOfMonth = today.slice(0, 8) + '01';
+  return {
+    reportType: 'range',
+    date: today,
+    startDate: firstOfMonth,
+    endDate: today,
+    month: new Date().getMonth() + 1,
+    year: new Date().getFullYear(),
+    department: '',
+    keyword: '',
+    data: [], total: 0, page: 1, limit: 50,
+    totalPages: 1, sortByField: 'work_date', sortOrder: 'desc',
+    loading: false, departments: [],
+    range: { start: '', end: '' },
+
+    async init() {
+      if (!requireAuth()) return;
+      try { this.departments = await api('/departments'); } catch {}
+      this.search(1);
+    },
+    onTypeChange() { this.search(1); },
+    thMonth(m) { return ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][m-1]; },
+
+    buildQuery() {
+      const p = new URLSearchParams();
+      p.set('department', this.department);
+      p.set('keyword', this.keyword);
+      p.set('page', this.page);
+      p.set('limit', this.limit);
+      p.set('sort_by', this.sortByField);
+      p.set('sort_order', this.sortOrder);
+      return p;
+    },
+
+    async search(page = 1) {
+      this.page = page;
+      this.loading = true;
+      try {
+        let endpoint, q = this.buildQuery();
+        if (this.reportType === 'daily') { endpoint = '/reports/daily'; q.set('date', this.date); }
+        else if (this.reportType === 'range') { endpoint = '/reports/range'; q.set('start_date', this.startDate); q.set('end_date', this.endDate); }
+        else if (this.reportType === 'monthly') { endpoint = '/reports/monthly'; q.set('year', this.year); q.set('month', this.month); }
+        else { endpoint = '/reports/yearly'; q.set('year', this.year); }
+
+        const d = await api(`${endpoint}?${q}`);
+        this.data = d.data;
+        this.total = d.total;
+        this.totalPages = Math.max(1, Math.ceil(d.total / this.limit));
+        this.range = d.range;
+      } catch (e) {
+        Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: e.message });
+      } finally { this.loading = false; }
+    },
+    sortBy(field) {
+      if (this.sortByField === field) this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
+      else { this.sortByField = field; this.sortOrder = 'asc'; }
+      this.search(this.page);
+    },
+    reset() {
+      this.reportType = 'range';
+      this.date = today;
+      this.startDate = firstOfMonth;
+      this.endDate = today;
+      this.department = ''; this.keyword = '';
+      this.search(1);
+    },
+    exportUrl(fmt) {
+      const p = this.buildQuery();
+      p.set('report_type', this.reportType);
+      p.set('date', this.date);
+      p.set('start_date', this.startDate);
+      p.set('end_date', this.endDate);
+      p.set('year', this.year);
+      p.set('month', this.month);
+      return `/reports/export/${fmt}?${p}`;
+    },
+    async exportCsv() {
+      try { await downloadFile(this.exportUrl('csv'), `attendance_${Date.now()}.csv`); }
+      catch (e) { Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: e.message }); }
+    },
+    async exportExcel() {
+      try { await downloadFile(this.exportUrl('excel'), `attendance_${Date.now()}.xlsx`); }
+      catch (e) { Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: e.message }); }
+    },
+    printReport() { window.print(); },
+    async logout() {
+      try { await api('/auth/logout', { method: 'POST' }); } catch {}
+      localStorage.clear(); location.href = '/index.html';
+    },
+  };
+}
+</script>
+</body>
+</html>
